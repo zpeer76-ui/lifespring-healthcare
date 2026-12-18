@@ -196,6 +196,10 @@ const server = http.createServer(async (req, res) => {
   const method = req.method || "GET";
 
   try {
+    if (pathname === "/health" && method === "GET") {
+      return sendJson(res, 200, { ok: true, mode: dbAdapter.mode });
+    }
+
     if (pathname === "/api/clinic" && method === "GET") {
       const data = await dbAdapter.getClinicData();
       return sendJson(res, 200, data);

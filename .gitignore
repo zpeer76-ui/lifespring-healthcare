@@ -1,0 +1,5 @@
+node_modules/
+.env
+data/healthcare.db*
+data/.session_secret
+.DS_Store

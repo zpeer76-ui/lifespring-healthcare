@@ -44,11 +44,22 @@
 
     <div class="card" style="padding:0.5rem;min-height:380px;display:flex;">
       ${
-        settings.map_embed_url
+        settings.map_embed_url && !settings.map_embed_url.includes("maps.app.goo.gl")
           ? `<iframe src="${esc(settings.map_embed_url)}" title="Clinic Map" style="width:100%;height:100%;min-height:360px;border:0;border-radius:12px;" loading="lazy"></iframe>`
           : `<div class="placeholder-box" style="width:100%;min-height:360px;">
-              <strong>Clinic Map Embed Placeholder</strong>
-              <p style="font-size:0.82rem;margin:0.4rem 0 0;">Paste your Google Maps embed URL in Admin → Clinic Settings.</p>
+              <strong>${directionsHref ? "Clinic Location Ready" : "Clinic Map Embed Placeholder"}</strong>
+              <p style="font-size:0.82rem;margin:0.4rem 0 1rem;max-width:340px;">
+                ${
+                  directionsHref
+                    ? "Open our clinic pin directly in Google Maps, or paste the Google Maps Embed URL (Share → Embed a map) in Admin Settings to display an inline map here."
+                    : "Paste your Google Maps Embed URL (Share → Embed a map) in Admin → Clinic Settings."
+                }
+              </p>
+              ${
+                directionsHref
+                  ? `<a href="${esc(directionsHref)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">Open in Google Maps</a>`
+                  : ""
+              }
             </div>`
       }
     </div>

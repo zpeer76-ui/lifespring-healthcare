@@ -1,6 +1,5 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { DatabaseSync } = require("node:sqlite");
 
 function mapDoctorRow(row) {
   let days = [1, 2, 3, 4, 5, 6];
@@ -220,6 +219,7 @@ function createSupabaseAdapter(supabaseUrl, serviceKey) {
 }
 
 function createSqliteAdapter(dataDir) {
+  const { DatabaseSync } = require("node:sqlite");
   if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
   const db = new DatabaseSync(path.join(dataDir, "healthcare.db"));
   db.exec("PRAGMA journal_mode = WAL;");

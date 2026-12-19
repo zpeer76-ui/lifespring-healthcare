@@ -304,4 +304,47 @@
   }
 
   render();
+
+  const lookupForm = document.getElementById("status-lookup-form");
+  if (lookupForm) {
+    lookupForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const ref = document.getElementById("lookup-ref").value.trim();
+      const phone = document.getElementById("lookup-phone").value.trim();
+      const out = document.getElementById("status-lookup-result");
+      out.innerHTML = `<div class="alert alert-info">Checking status...</div>`;
+      try {
+        const res = await fetch(
+          `/api/appointments/status?ref=${encodeURIComponent(ref)}&phone=${encodeURIComponent(phone)}`,
+          { cache: "no-store" }
+        );
+        const data = await res.json();
+        if (!res.ok) {
+          out.innerHTML = `<div class="alert alert-error">${esc(data.error || "Not found.")}</div>`;
+          return;
+        }
+        const a = data.appointment;
+        const badgeClass =
+          a.status === "Confirmed"
+            ? "badge-teal"
+            : a.status === "Pending"
+            ? "badge-amber"
+            : a.status === "Rejected"
+            ? "badge-red"
+            : "badge-slate";
+        out.innerHTML = `
+          <div style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:1rem;font-size:0.88rem;">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;margin-bottom:0.5rem;">
+              <strong class="font-mono" style="color:var(--navy);">${esc(a.reference_code)}</strong>
+              <span class="badge ${badgeClass}">Status: ${esc(a.status)}</span>
+            </div>
+            <div><strong>Patient:</strong> ${esc(a.patient_name)} • <strong>Doctor:</strong> ${esc(a.doctor_name)}</div>
+            <div><strong>Date &amp; Time:</strong> ${esc(app.formatDateReadable(a.appointment_date))} at ${esc(app.formatTime12h(a.appointment_time))}</div>
+          </div>
+        `;
+      } catch {
+        out.innerHTML = `<div class="alert alert-error">Network error. Please try again.</div>`;
+      }
+    });
+  }
 })();

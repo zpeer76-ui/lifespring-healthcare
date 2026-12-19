@@ -81,6 +81,19 @@ function createSupabaseAdapter(supabaseUrl, serviceKey) {
       return rows[0] ? mapDoctorRow(rows[0]) : null;
     },
 
+    async getAppointmentByRef(ref) {
+      const rows = await sbFetch(
+        `appointments?reference_code=eq.${encodeURIComponent(ref)}&select=*,doctors(name,specialty)&limit=1`
+      );
+      if (!rows || !rows[0]) return null;
+      const r = rows[0];
+      return {
+        ...r,
+        doctor_name: r.doctors ? r.doctors.name : "",
+        doctor_specialty: r.doctors ? r.doctors.specialty : "",
+      };
+    },
+
     async getBookedSlots(doctorId, date) {
       const rows = await sbFetch(
         `appointments?select=appointment_time&doctor_id=eq.${Number(doctorId)}&appointment_date=eq.${encodeURIComponent(date)}&status=in.(Pending,Confirmed)`
@@ -396,6 +409,15 @@ function createSqliteAdapter(dataDir) {
     async getDoctorById(id) {
       const row = db.prepare("SELECT * FROM doctors WHERE id = ?").get(id);
       return row ? mapDoctorRow(row) : null;
+    },
+
+    async getAppointmentByRef(ref) {
+      const row = db.prepare(`
+        SELECT a.*, d.name as doctor_name, d.specialty as doctor_specialty
+        FROM appointments a JOIN doctors d ON a.doctor_id = d.id
+        WHERE UPPER(a.reference_code) = UPPER(?)
+      `).get(ref);
+      return row ? { ...row } : null;
     },
 
     async getBookedSlots(doctorId, date) {

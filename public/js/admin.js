@@ -78,7 +78,26 @@
       settings: setRes.settings || {},
       filterStatus: "All",
       filterSearch: "",
+      lastNotificationBanner: null,
     };
+
+    function buildPatientWhatsAppUrl(apt) {
+      let digits = String(apt.patient_phone || "").replace(/\D/g, "");
+      if (digits.length === 10) digits = "91" + digits;
+      if (digits.length < 7) return null;
+      const clinicName = state.settings.clinic_name || "Life Spring Healthcare Centre";
+      const dateTxt = app.formatDateReadable(apt.appointment_date);
+      const timeTxt = app.formatTime12h(apt.appointment_time);
+      let msg = "";
+      if (apt.status === "Confirmed") {
+        msg = `Hello ${apt.patient_name}, your appointment at ${clinicName} is CONFIRMED.\nReference: ${apt.reference_code}\nDoctor: ${apt.doctor_name}\nDate: ${dateTxt}\nTime: ${timeTxt}\nPlease arrive 10 minutes prior to your scheduled time.`;
+      } else if (apt.status === "Rejected" || apt.status === "Cancelled") {
+        msg = `Hello ${apt.patient_name}, your appointment request (${apt.reference_code}) with ${apt.doctor_name} on ${dateTxt} at ${timeTxt} has been marked ${apt.status}. Please contact ${clinicName} to reschedule.`;
+      } else {
+        msg = `Hello ${apt.patient_name}, regarding your appointment request (${apt.reference_code}) at ${clinicName} with ${apt.doctor_name} on ${dateTxt} at ${timeTxt} (Status: ${apt.status}).`;
+      }
+      return `https://wa.me/${digits}?text=${encodeURIComponent(msg)}`;
+    }
 
     function renderDashboard() {
       const badgeMap = {
@@ -104,7 +123,19 @@
 
       let tabBody = "";
       if (state.tab === "appointments") {
+        const bannerHtml = state.lastNotificationBanner
+          ? `<div class="alert alert-info" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.75rem;">
+              <span>${esc(state.lastNotificationBanner.text)}</span>
+              ${
+                state.lastNotificationBanner.waUrl
+                  ? `<a href="${state.lastNotificationBanner.waUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-teal btn-sm">Send WhatsApp Confirmation Now</a>`
+                  : ""
+              }
+            </div>`
+          : "";
+
         tabBody = `
+          ${bannerHtml}
           <div class="card" style="margin-bottom:1.25rem;display:flex;flex-wrap:wrap;gap:0.75rem;align-items:center;">
             <select id="f-status" class="select" style="width:auto;">
               ${["All", "Pending", "Confirmed", "Completed", "Cancelled", "Rejected"]
@@ -131,6 +162,11 @@
                       <div style="font-size:0.8rem;color:var(--text-muted);">Doctor: <strong>${esc(a.doctor_name)}</strong> • Reason: ${esc(a.visit_reason)}</div>
                     </div>
                     <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
+                      ${
+                        buildPatientWhatsAppUrl(a)
+                          ? `<a href="${buildPatientWhatsAppUrl(a)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-teal btn-sm">WhatsApp Patient</a>`
+                          : ""
+                      }
                       ${a.status !== "Confirmed" ? `<button class="btn btn-teal btn-sm apt-action" data-id="${a.id}" data-status="Confirmed">Confirm</button>` : ""}
                       ${a.status !== "Completed" ? `<button class="btn btn-primary btn-sm apt-action" data-id="${a.id}" data-status="Completed">Complete</button>` : ""}
                       ${a.status !== "Rejected" ? `<button class="btn btn-outline btn-sm apt-action" data-id="${a.id}" data-status="Rejected">Reject</button>` : ""}
@@ -285,6 +321,14 @@
             const data = await res.json();
             if (!res.ok) return showToast(data.error || "Update failed");
             state.appointments = state.appointments.map((a) => (a.id === id ? data.appointment : a));
+            const waUrl = buildPatientWhatsAppUrl(data.appointment);
+            const autoParts = [];
+            if (data.notifications?.emailSent) autoParts.push("Confirmation email sent");
+            if (data.notifications?.webhookSent) autoParts.push("Webhook notified");
+            state.lastNotificationBanner = {
+              text: `Appointment ${data.appointment.reference_code} marked ${status}.${autoParts.length ? " (" + autoParts.join(", ") + ")" : " Click to send the confirmation message to the patient on WhatsApp:"}`,
+              waUrl,
+            };
             showToast(`Marked ${data.appointment.reference_code} as ${status}`);
             renderDashboard();
           });

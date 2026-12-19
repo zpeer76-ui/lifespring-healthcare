@@ -167,6 +167,72 @@ function isPastSlotToday(dateStr, timeStr) {
   return hh * 60 + mm <= now.getHours() * 60 + now.getMinutes() + 15;
 }
 
+async function sendStatusNotification(appointment, settings) {
+  const result = { emailSent: false, webhookSent: false };
+  const clinicName = settings.clinic_name || "Life Spring Healthcare Centre";
+
+  if (process.env.RESEND_API_KEY && appointment.patient_email) {
+    try {
+      const fromEmail = process.env.RESEND_FROM_EMAIL || "appointments@resend.dev";
+      const subject = `Appointment ${appointment.status}: ${appointment.reference_code} — ${clinicName}`;
+      const bodyText = [
+        `Hello ${appointment.patient_name},`,
+        "",
+        `Your appointment request at ${clinicName} has been updated to: ${appointment.status}.`,
+        `Reference Number: ${appointment.reference_code}`,
+        `Doctor: ${appointment.doctor_name}`,
+        `Date: ${appointment.appointment_date}`,
+        `Time: ${appointment.appointment_time}`,
+        appointment.status === "Confirmed"
+          ? "\nPlease arrive 10 minutes prior to your scheduled consultation time."
+          : "",
+        "",
+        `Clinic Phone: ${settings.phone || ""}`,
+      ].join("\n");
+
+      const r = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          from: `${clinicName} <${fromEmail}>`,
+          to: [appointment.patient_email],
+          subject,
+          text: bodyText,
+        }),
+      });
+      if (r.ok) result.emailSent = true;
+    } catch (err) {
+      console.error("Resend email error:", err);
+    }
+  }
+
+  if (process.env.NOTIFICATION_WEBHOOK_URL) {
+    try {
+      const r = await fetch(process.env.NOTIFICATION_WEBHOOK_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          event: "appointment_status_changed",
+          appointment,
+          clinic: {
+            name: clinicName,
+            phone: settings.phone,
+            whatsapp_number: settings.whatsapp_number,
+          },
+        }),
+      });
+      if (r.ok) result.webhookSent = true;
+    } catch (err) {
+      console.error("Webhook notification error:", err);
+    }
+  }
+
+  return result;
+}
+
 const DAY_FULL = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 const MIME_TYPES = {
@@ -238,6 +304,30 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         availableSlots,
         message: availableSlots.length === 0 ? "No remaining slots are available for this date." : undefined,
+      });
+    }
+
+    if (pathname === "/api/appointments/status" && method === "GET") {
+      const ref = String(url.searchParams.get("ref") || "").trim();
+      const phone = String(url.searchParams.get("phone") || "").replace(/\D/g, "");
+      if (!ref || phone.length < 4) {
+        return sendJson(res, 400, { error: "Please enter both your Reference Number and Phone Number." });
+      }
+      const apt = await dbAdapter.getAppointmentByRef(ref);
+      const aptPhoneDigits = apt ? String(apt.patient_phone || "").replace(/\D/g, "") : "";
+      if (!apt || !aptPhoneDigits.endsWith(phone.slice(-6))) {
+        return sendJson(res, 404, { error: "No matching appointment found. Check your Reference Number and Phone Number." });
+      }
+      return sendJson(res, 200, {
+        appointment: {
+          reference_code: apt.reference_code,
+          status: apt.status,
+          doctor_name: apt.doctor_name,
+          doctor_specialty: apt.doctor_specialty,
+          appointment_date: apt.appointment_date,
+          appointment_time: apt.appointment_time,
+          patient_name: apt.patient_name,
+        },
       });
     }
 
@@ -403,7 +493,9 @@ const server = http.createServer(async (req, res) => {
         try {
           const updated = await dbAdapter.updateAppointmentStatus(id, body.status);
           if (!updated) return sendJson(res, 404, { error: "Appointment not found." });
-          return sendJson(res, 200, { appointment: updated });
+          const settings = await dbAdapter.getSettings();
+          const notifications = await sendStatusNotification(updated, settings);
+          return sendJson(res, 200, { appointment: updated, notifications });
         } catch (err) {
           if (err.code === "DOUBLE_BOOKING") {
             return sendJson(res, 409, { error: "Another active booking already occupies this slot." });
